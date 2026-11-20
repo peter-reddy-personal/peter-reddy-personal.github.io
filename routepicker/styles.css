@@ -776,7 +776,7 @@ body {
     55px
     240px
     14px
-    repeat(6, 60px);
+    repeat(7, 60px);
 }
 
 .input-headings.factors-mode > div:nth-child(n+4):nth-child(-n+9) {
@@ -811,9 +811,10 @@ body {
 .profile-cell.rider-sprint,
 .profile-cell.rider-punch,
 .profile-cell.rider-climb,
-.profile-cell.rider-tt,
 .profile-cell.rider-pursuit,
-.profile-cell.rider-endurance {
+.profile-cell.rider-endurance,
+.profile-cell.rider-overall,
+.profile-cell.rider-zmap {
   text-align: center;
 }
 

@@ -6,6 +6,20 @@ import { DOM_SELECTORS, POWER_STATS, DURATIONS, BEESWARM_CONFIG, LOADING_MESSAGE
 import { trimName, slugify, cleanRouteName, generateElevationUrl, lerpColor, getGradientStyle, jitter, getElement, getElements, formatNumber } from "./utils.js";
 import { getHistoryFactors } from "./calculations.js";
 
+const TEAM_VELO_WEIGHTS = [
+  { key: "sprint", weight: 0.103 },
+  { key: "punch", weight: 0.215 },
+  { key: "climb", weight: 0.131 },
+  { key: "pursuit", weight: 0.2 },
+  { key: "endurance", weight: 0.351 }
+];
+
+function calculateWeightedVelo(factors) {
+  return TEAM_VELO_WEIGHTS.every(({ key }) => Number.isFinite(factors[key]))
+    ? TEAM_VELO_WEIGHTS.reduce((total, { key, weight }) => total + factors[key] * weight, 0)
+    : NaN;
+}
+
 /**
  * Set version banner text
  */
@@ -171,11 +185,11 @@ export function renderTeamLadderSummary(teams, homeTeamNumber, awayTeamNumber) {
   const orderedIndexes = [...visibleIndexes].sort((a, b) => a - b);
 
   const averageFactors = [
-    { key: "sprint", label: "SPR", weight: 0.103 },
-    { key: "punch", label: "PUN", weight: 0.215 },
-    { key: "climb", label: "CLI", weight: 0.131 },
-    { key: "pursuit", label: "PUR", weight: 0.2 },
-    { key: "endurance", label: "END", weight: 0.351 }
+    { key: "sprint", label: "SPR" },
+    { key: "punch", label: "PUN" },
+    { key: "climb", label: "CLI" },
+    { key: "pursuit", label: "PUR" },
+    { key: "endurance", label: "END" }
   ];
   const table = document.createElement("table");
   table.className = "results-table team-ladder-table";
@@ -240,13 +254,7 @@ export function renderTeamLadderSummary(teams, homeTeamNumber, awayTeamNumber) {
     positionCell.textContent = String(getRank(team));
     const teamCell = document.createElement("td");
     teamCell.textContent = team.name;
-    const factorScores = averageFactors.map((factor) => team.averages?.[factor.key]);
-    const weightedTotal = factorScores.every(Number.isFinite)
-      ? averageFactors.reduce(
-          (total, factor) => total + team.averages[factor.key] * factor.weight,
-          0
-        )
-      : NaN;
+    const weightedTotal = calculateWeightedVelo(team.averages || {});
     const totalCell = document.createElement("td");
     totalCell.textContent = formatNumber(weightedTotal, 0);
     row.append(
@@ -442,9 +450,16 @@ export function renderRiderTable(riders, containerId, teamType) {
   // Calculate column min/max for power heatmap
   const columnMin = {};
   const columnMax = {};
-  const factorKeys = ["sprint", "punch", "climb", "timeTrial", "pursuit", "endurance"];
+  const factorKeys = ["sprint", "punch", "climb", "pursuit", "endurance"];
   const factorMin = {};
   const factorMax = {};
+  const getRiderFactors = (rider) => {
+    const historyFactors = getHistoryFactors(rider);
+    return Object.fromEntries(
+      ["sprint", "punch", "climb", "pursuit", "endurance"]
+        .map((key) => [key, historyFactors[key]?.after])
+    );
+  };
 
   POWER_STATS.forEach((stat) => {
     const values = riders
@@ -464,6 +479,17 @@ export function renderRiderTable(riders, containerId, teamType) {
     factorMax[key] = values.length ? Math.max(...values) : NaN;
   });
 
+  const orderedRiders = riders
+    .map((rider) => {
+      const factors = getRiderFactors(rider);
+      return { rider, factors, overall: calculateWeightedVelo(factors) };
+    })
+    .sort((a, b) => {
+      if (!Number.isFinite(a.overall)) return 1;
+      if (!Number.isFinite(b.overall)) return -1;
+      return b.overall - a.overall;
+    });
+
   // Headers for factor view
   const factorHeader = document.createElement("div");
   factorHeader.className = "input-headings factors-mode factors-grid";
@@ -472,10 +498,11 @@ export function renderRiderTable(riders, containerId, teamType) {
     <button class="select-all-team rider-select${allSelected ? " selected" : ""}" data-team="${teamType}" type="button" aria-label="${allSelected ? "Unselect all riders" : "Select all riders"}" title="${allSelected ? "Unselect all riders" : "Select all riders"}"></button>
     <div>Name</div>
     <div class="factor-separator"></div>
+    <div>Overall</div>
+    <div>zMAP</div>
     <div>SPR</div>
     <div>PUN</div>
     <div>CLI</div>
-    <div>TT</div>
     <div>PUR</div>
     <div>END</div>
   `;
@@ -501,13 +528,8 @@ export function renderRiderTable(riders, containerId, teamType) {
   container.appendChild(powerHeader);
 
   // Render each rider
-  riders.forEach((rider) => {
+  orderedRiders.forEach(({ rider, factors, overall }) => {
     const zr = rider.zr || {};
-    const historyFactors = getHistoryFactors(rider);
-    const factors = Object.fromEntries(
-      ["sprint", "punch", "climb", "timeTrial", "pursuit", "endurance"]
-        .map((key) => [key, historyFactors[key]?.after])
-    );
   
     const power = zr.power || {};
 
@@ -525,10 +547,11 @@ export function renderRiderTable(riders, containerId, teamType) {
         ${rider.lowSampleWarning ? `<span class="low-sample-warning" title="Rider has fewer than 5 race finishes in 90 days. Data may be unreliable.">⚠️</span>` : ""}
       </a>
       <div class="factor-separator"></div>
+      <div class="profile-cell rider-overall">${formatNumber(overall, 0)}</div>
+      <div class="profile-cell rider-zmap">${formatNumber(rider.zmapWkg, 2)}</div>
       <div class="profile-cell rider-sprint" style="background:${lerpColor(factorMin.sprint, factorMax.sprint, factors.sprint)};">${formatNumber(factors.sprint, 0)}</div>
       <div class="profile-cell rider-punch" style="background:${lerpColor(factorMin.punch, factorMax.punch, factors.punch)};">${formatNumber(factors.punch, 0)}</div>
       <div class="profile-cell rider-climb" style="background:${lerpColor(factorMin.climb, factorMax.climb, factors.climb)};">${formatNumber(factors.climb, 0)}</div>
-      <div class="profile-cell rider-tt" style="background:${lerpColor(factorMin.timeTrial, factorMax.timeTrial, factors.timeTrial)};">${formatNumber(factors.timeTrial, 0)}</div>
       <div class="profile-cell rider-pursuit" style="background:${lerpColor(factorMin.pursuit, factorMax.pursuit, factors.pursuit)};">${formatNumber(factors.pursuit, 0)}</div>
       <div class="profile-cell rider-endurance" style="background:${lerpColor(factorMin.endurance, factorMax.endurance, factors.endurance)};">${formatNumber(factors.endurance, 0)}</div>
     `;
@@ -593,7 +616,7 @@ export function showLoadingMessage(containerId, message) {
  */
 export function renderAverages(riders) {
   const hasUsableFactorScores = (rider) =>
-    ["sprint", "punch", "climb", "tt", "pursuit", "endurance"].every((key) => {
+    TEAM_VELO_WEIGHTS.every(({ key }) => {
       const value = rider[key];
       return Number.isFinite(value) && value !== 0;
     });
@@ -614,7 +637,6 @@ export function renderAverages(riders) {
     sprint: avg(homeRiders, "sprint"),
     punch: avg(homeRiders, "punch"),
     climb: avg(homeRiders, "climb"),
-    tt: avg(homeRiders, "tt"),
     pursuit: avg(homeRiders, "pursuit"),
     endurance: avg(homeRiders, "endurance")
   };
@@ -623,7 +645,6 @@ export function renderAverages(riders) {
     sprint: avg(awayRiders, "sprint"),
     punch: avg(awayRiders, "punch"),
     climb: avg(awayRiders, "climb"),
-    tt: avg(awayRiders, "tt"),
     pursuit: avg(awayRiders, "pursuit"),
     endurance: avg(awayRiders, "endurance")
   };
@@ -632,7 +653,6 @@ export function renderAverages(riders) {
     sprint: homeAvg.sprint - awayAvg.sprint,
     punch: homeAvg.punch - awayAvg.punch,
     climb: homeAvg.climb - awayAvg.climb,
-    tt: homeAvg.tt - awayAvg.tt,
     pursuit: homeAvg.pursuit - awayAvg.pursuit,
     endurance: homeAvg.endurance - awayAvg.endurance
   };
@@ -649,7 +669,6 @@ export function renderAverages(riders) {
       <td>${formatNumber(homeAvg.sprint, 0)}</td>
       <td>${formatNumber(homeAvg.punch, 0)}</td>
       <td>${formatNumber(homeAvg.climb, 0)}</td>
-      <td>${formatNumber(homeAvg.tt, 0)}</td>
       <td>${formatNumber(homeAvg.pursuit, 0)}</td>
       <td>${formatNumber(homeAvg.endurance, 0)}</td>
     </tr>
@@ -658,7 +677,6 @@ export function renderAverages(riders) {
       <td>${formatNumber(awayAvg.sprint, 0)}</td>
       <td>${formatNumber(awayAvg.punch, 0)}</td>
       <td>${formatNumber(awayAvg.climb, 0)}</td>
-      <td>${formatNumber(awayAvg.tt, 0)}</td>
       <td>${formatNumber(awayAvg.pursuit, 0)}</td>
       <td>${formatNumber(awayAvg.endurance, 0)}</td>
     </tr>
@@ -667,7 +685,6 @@ export function renderAverages(riders) {
       <td class="diff-cell" style="${getGradientStyle(diff.sprint)}">${formatNumber(diff.sprint, 0)}</td>
       <td class="diff-cell" style="${getGradientStyle(diff.punch)}">${formatNumber(diff.punch, 0)}</td>
       <td class="diff-cell" style="${getGradientStyle(diff.climb)}">${formatNumber(diff.climb, 0)}</td>
-      <td class="diff-cell" style="${getGradientStyle(diff.tt)}">${formatNumber(diff.tt, 0)}</td>
       <td class="diff-cell" style="${getGradientStyle(diff.pursuit)}">${formatNumber(diff.pursuit, 0)}</td>
       <td class="diff-cell" style="${getGradientStyle(diff.endurance)}">${formatNumber(diff.endurance, 0)}</td>
     </tr>

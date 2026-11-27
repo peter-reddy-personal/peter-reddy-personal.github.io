@@ -14,10 +14,101 @@ const TEAM_VELO_WEIGHTS = [
   { key: "endurance", weight: 0.351 }
 ];
 
+const riderSort = {
+  home: { key: "zmap", direction: "desc" },
+  away: { key: "zmap", direction: "desc" }
+};
+
+const VELO_SCORE_CATEGORIES = [
+  { minimum: 880, name: "diamond", label: "Diamond" },
+  { minimum: 800, name: "ruby", label: "Ruby" },
+  { minimum: 720, name: "emerald", label: "Emerald" },
+  { minimum: 640, name: "sapphire", label: "Sapphire" },
+  { minimum: 580, name: "amethyst", label: "Amethyst" },
+  { minimum: 520, name: "platinum", label: "Platinum" },
+  { minimum: 460, name: "gold", label: "Gold" },
+  { minimum: 400, name: "silver", label: "Silver" },
+  { minimum: 350, name: "bronze", label: "Bronze" },
+  { minimum: 0, name: "copper", label: "Copper" }
+];
+
 function calculateWeightedVelo(factors) {
   return TEAM_VELO_WEIGHTS.every(({ key }) => Number.isFinite(factors[key]))
     ? TEAM_VELO_WEIGHTS.reduce((total, { key, weight }) => total + factors[key] * weight, 0)
     : NaN;
+}
+
+function getVeloScoreCategory(score) {
+  if (!Number.isFinite(score) || score < 0) return null;
+  const displayedScore = Math.round(score);
+  return VELO_SCORE_CATEGORIES.find(({ minimum }) => displayedScore >= minimum) || null;
+}
+
+function getZftpWkg(rider) {
+  const zftp = rider.zftp;
+  const weight = rider.zr?.weight;
+  return Number.isFinite(zftp) && zftp !== 0 && Number.isFinite(weight) && weight > 0
+    ? zftp / weight
+    : NaN;
+}
+
+function getZmapWkg(rider) {
+  const zmap = rider.zmapWkg;
+  return Number.isFinite(zmap) && zmap !== 0 ? zmap : NaN;
+}
+
+function getSummaryMetricColor(min, max, value) {
+  if (!Number.isFinite(value)) return lerpColor(min, max, "N/A");
+  if (min === max) return lerpColor(0, 1, 1);
+  return lerpColor(min, max, value);
+}
+
+function sortHeading(label, key, teamType, sort) {
+  const active = sort.key === key;
+  const direction = active ? sort.direction : "desc";
+  const indicator = active ? (direction === "desc" ? " ↓" : " ↑") : "";
+  return `<button class="rider-sort-button" type="button" data-team="${teamType}" data-sort-key="${key}" aria-pressed="${active}" aria-label="Sort by ${label}">${label}${indicator}</button>`;
+}
+
+function getRiderSortValue(entry, key) {
+  const { rider, factors, overall } = entry;
+  if (key === "name") return rider.name || "";
+  if (key === "velo") return overall;
+  if (key === "weight") return rider.zr?.weight;
+  if (key === "phenotype") return rider.zr?.phenotype?.value;
+  if (key === "zmap") return getZmapWkg(rider);
+  if (key === "zftp") return getZftpWkg(rider);
+  if (key.startsWith("wkg")) return rider.zr?.power?.[key]?.[0];
+  return factors[key];
+}
+
+function compareRiderEntries(a, b, key, direction) {
+  const aValue = getRiderSortValue(a, key);
+  const bValue = getRiderSortValue(b, key);
+  const aMissing = aValue == null || (typeof aValue === "number" && !Number.isFinite(aValue));
+  const bMissing = bValue == null || (typeof bValue === "number" && !Number.isFinite(bValue));
+
+  if (aMissing || bMissing) {
+    if (aMissing !== bMissing) return aMissing ? 1 : -1;
+    return a.rider.name.localeCompare(b.rider.name);
+  }
+
+  const comparison = typeof aValue === "string"
+    ? aValue.localeCompare(bValue)
+    : aValue - bValue;
+  return (direction === "desc" ? -1 : 1) * comparison ||
+    a.rider.name.localeCompare(b.rider.name);
+}
+
+export function toggleRiderSort(teamType, key) {
+  const sort = riderSort[teamType];
+  if (!sort) return;
+  if (sort.key === key) {
+    sort.direction = sort.direction === "desc" ? "asc" : "desc";
+  } else {
+    sort.key = key;
+    sort.direction = key === "name" || key === "phenotype" ? "asc" : "desc";
+  }
 }
 
 /**
@@ -433,11 +524,11 @@ export function renderExpectedPoints(route, points, homeTeamName, awayTeamName) 
 
 /**
  * Render unified rider table (CLS or Opponent)
- * Supports toggle between vELO factors and power metrics views
+ * Supports summary, vELO factors, and power metrics views
  */
 export function renderRiderTable(riders, containerId, teamType) {
-  const toggle = getElement(DOM_SELECTORS.powerToggle);
-  const showPower = toggle ? toggle.checked : true;
+  const view = document.querySelector(`${DOM_SELECTORS.riderViewOption}[aria-pressed="true"]`)?.dataset.view || "summary";
+  const sort = riderSort[teamType] || riderSort.home;
 
   const container = document.getElementById(containerId);
   if (!container) {
@@ -479,63 +570,97 @@ export function renderRiderTable(riders, containerId, teamType) {
     factorMax[key] = values.length ? Math.max(...values) : NaN;
   });
 
+  const zmapValues = riders.map(getZmapWkg).filter(Number.isFinite);
+  const zftpValues = riders.map(getZftpWkg).filter(Number.isFinite);
+  columnMin.zmap = zmapValues.length ? Math.min(...zmapValues) : NaN;
+  columnMax.zmap = zmapValues.length ? Math.max(...zmapValues) : NaN;
+  columnMin.zftp = zftpValues.length ? Math.min(...zftpValues) : NaN;
+  columnMax.zftp = zftpValues.length ? Math.max(...zftpValues) : NaN;
+
   const orderedRiders = riders
     .map((rider) => {
       const factors = getRiderFactors(rider);
       return { rider, factors, overall: calculateWeightedVelo(factors) };
     })
-    .sort((a, b) => {
-      if (!Number.isFinite(a.overall)) return 1;
-      if (!Number.isFinite(b.overall)) return -1;
-      return b.overall - a.overall;
-    });
+    .sort((a, b) => compareRiderEntries(a, b, sort.key, sort.direction));
+
+  // Headers for summary view
+  const summaryHeader = document.createElement("div");
+  summaryHeader.className = "input-headings summary-mode";
+  const allSelected = riders.length > 0 && riders.every((rider) => rider.selected === true);
+  summaryHeader.innerHTML = `
+    <button class="select-all-team rider-select${allSelected ? " selected" : ""}" data-team="${teamType}" type="button" aria-label="${allSelected ? "Unselect all riders" : "Select all riders"}" title="${allSelected ? "Unselect all riders" : "Select all riders"}"></button>
+    ${sortHeading("Name", "name", teamType, sort)}
+    ${sortHeading("vELO", "velo", teamType, sort)}
+    ${sortHeading("Weight", "weight", teamType, sort)}
+    ${sortHeading("Phenotype", "phenotype", teamType, sort)}
+    ${sortHeading("zMAP", "zmap", teamType, sort)}
+    ${sortHeading("zFTP", "zftp", teamType, sort)}
+  `;
 
   // Headers for factor view
   const factorHeader = document.createElement("div");
-  factorHeader.className = "input-headings factors-mode factors-grid";
-  const allSelected = riders.length > 0 && riders.every((rider) => rider.selected === true);
+  factorHeader.className = "input-headings factors-mode";
   factorHeader.innerHTML = `
     <button class="select-all-team rider-select${allSelected ? " selected" : ""}" data-team="${teamType}" type="button" aria-label="${allSelected ? "Unselect all riders" : "Select all riders"}" title="${allSelected ? "Unselect all riders" : "Select all riders"}"></button>
-    <div>Name</div>
-    <div class="factor-separator"></div>
-    <div>Overall</div>
-    <div>zMAP</div>
-    <div>SPR</div>
-    <div>PUN</div>
-    <div>CLI</div>
-    <div>PUR</div>
-    <div>END</div>
+    ${sortHeading("Name", "name", teamType, sort)}
+    ${sortHeading("SPR", "sprint", teamType, sort)}
+    ${sortHeading("PUN", "punch", teamType, sort)}
+    ${sortHeading("CLI", "climb", teamType, sort)}
+    ${sortHeading("PUR", "pursuit", teamType, sort)}
+    ${sortHeading("END", "endurance", teamType, sort)}
   `;
 
   // Headers for power view
   const powerHeader = document.createElement("div");
-  powerHeader.className = "input-headings power-mode power-grid";
+  powerHeader.className = "input-headings power-mode";
   powerHeader.innerHTML = `
     <button class="select-all-team rider-select${allSelected ? " selected" : ""}" data-team="${teamType}" type="button" aria-label="${allSelected ? "Unselect all riders" : "Select all riders"}" title="${allSelected ? "Unselect all riders" : "Select all riders"}"></button>
-    <div>Name</div>
-    <div>Weight</div>
-    <div>Phenotype</div>
-    <div>5s</div>
-    <div>15s</div>
-    <div>30s</div>
-    <div>1m</div>
-    <div>2m</div>
-    <div>5m</div>
-    <div>20m</div>
+    ${sortHeading("Name", "name", teamType, sort)}
+    ${sortHeading("5s", "wkg5", teamType, sort)}
+    ${sortHeading("15s", "wkg15", teamType, sort)}
+    ${sortHeading("30s", "wkg30", teamType, sort)}
+    ${sortHeading("1m", "wkg60", teamType, sort)}
+    ${sortHeading("2m", "wkg120", teamType, sort)}
+    ${sortHeading("5m", "wkg300", teamType, sort)}
+    ${sortHeading("20m", "wkg1200", teamType, sort)}
   `;
 
+  container.appendChild(summaryHeader);
   container.appendChild(factorHeader);
   container.appendChild(powerHeader);
 
   // Render each rider
   orderedRiders.forEach(({ rider, factors, overall }) => {
     const zr = rider.zr || {};
-  
+    const zmapWkg = getZmapWkg(rider);
+    const zftpWkg = getZftpWkg(rider);
     const power = zr.power || {};
+
+    // Summary row
+    const summaryRow = document.createElement("div");
+    summaryRow.className = `rider-row summary-mode${rider.selected === true ? "" : " rider-unselected"}`;
+    summaryRow.dataset.team = teamType;
+    summaryRow.dataset.id = String(rider.id);
+    const veloCategory = getVeloScoreCategory(overall);
+    summaryRow.innerHTML = `
+      <div class="rider-selection">
+        <input type="checkbox" class="rider-select" aria-label="Select ${trimName(rider.name)}" ${rider.selected === true ? "checked" : ""}>
+      </div>
+      <a href="https://zwiftracing.app/riders/${rider.id}" target="_blank" class="rider-link">
+        ${trimName(rider.name)}
+        ${rider.lowSampleWarning ? `<span class="low-sample-warning" title="Rider has fewer than 5 race finishes in 90 days. Data may be unreliable.">⚠️</span>` : ""}
+      </a>
+      <div class="profile-cell rider-overall${veloCategory ? ` rider-velo-${veloCategory.name}` : ""}"${veloCategory ? ` title="${veloCategory.label}"` : ""}>${formatNumber(overall, 0)}</div>
+      <div class="profile-cell weight">${formatNumber(rider.zr?.weight, 0)}</div>
+      <div class="profile-cell phenotype">${rider.zr?.phenotype?.value ?? "Unknown"}</div>
+      <div class="profile-cell rider-zmap" style="background:${getSummaryMetricColor(columnMin.zmap, columnMax.zmap, zmapWkg)};">${formatNumber(zmapWkg, 2)}</div>
+      <div class="profile-cell rider-zftp" style="background:${getSummaryMetricColor(columnMin.zftp, columnMax.zftp, zftpWkg)};">${formatNumber(zftpWkg, 2)}</div>
+    `;
 
     // Factor row
     const factorRow = document.createElement("div");
-    factorRow.className = `rider-row factors-mode factors-grid${rider.selected === true ? "" : " rider-unselected"}`;
+    factorRow.className = `rider-row factors-mode${rider.selected === true ? "" : " rider-unselected"}`;
     factorRow.dataset.team = teamType;
     factorRow.dataset.id = String(rider.id);
     factorRow.innerHTML = `
@@ -546,9 +671,6 @@ export function renderRiderTable(riders, containerId, teamType) {
         ${trimName(rider.name)}
         ${rider.lowSampleWarning ? `<span class="low-sample-warning" title="Rider has fewer than 5 race finishes in 90 days. Data may be unreliable.">⚠️</span>` : ""}
       </a>
-      <div class="factor-separator"></div>
-      <div class="profile-cell rider-overall">${formatNumber(overall, 0)}</div>
-      <div class="profile-cell rider-zmap">${formatNumber(rider.zmapWkg, 2)}</div>
       <div class="profile-cell rider-sprint" style="background:${lerpColor(factorMin.sprint, factorMax.sprint, factors.sprint)};">${formatNumber(factors.sprint, 0)}</div>
       <div class="profile-cell rider-punch" style="background:${lerpColor(factorMin.punch, factorMax.punch, factors.punch)};">${formatNumber(factors.punch, 0)}</div>
       <div class="profile-cell rider-climb" style="background:${lerpColor(factorMin.climb, factorMax.climb, factors.climb)};">${formatNumber(factors.climb, 0)}</div>
@@ -566,7 +688,7 @@ export function renderRiderTable(riders, containerId, teamType) {
     const v1200 = power.wkg1200?.[0];
 
     const powerRow = document.createElement("div");
-    powerRow.className = `rider-row power-mode power-grid${rider.selected === true ? "" : " rider-unselected"}`;
+    powerRow.className = `rider-row power-mode${rider.selected === true ? "" : " rider-unselected"}`;
     powerRow.dataset.team = teamType;
     powerRow.dataset.id = String(rider.id);
     powerRow.innerHTML = `
@@ -577,8 +699,6 @@ export function renderRiderTable(riders, containerId, teamType) {
         ${trimName(rider.name)}
         ${rider.lowSampleWarning ? `<span class="low-sample-warning" title="Rider has fewer than 5 race finishes in 90 days. Data may be unreliable.">⚠️</span>` : ""}
       </a>
-      <div class="profile-cell weight">${Math.round(zr.weight) ?? "N/A"}</div>
-      <div class="profile-cell phenotype">${zr.phenotype?.value ?? "Unknown"}</div>
       <div class="profile-cell wkg5"   style="background:${lerpColor(columnMin.wkg5,   columnMax.wkg5,   v5)};">${formatNumber(v5)}</div>
       <div class="profile-cell wkg15"  style="background:${lerpColor(columnMin.wkg15,  columnMax.wkg15,  v15)};">${formatNumber(v15)}</div>
       <div class="profile-cell wkg30"  style="background:${lerpColor(columnMin.wkg30,  columnMax.wkg30,  v30)};">${formatNumber(v30)}</div>
@@ -588,16 +708,20 @@ export function renderRiderTable(riders, containerId, teamType) {
       <div class="profile-cell wkg1200" style="background:${lerpColor(columnMin.wkg1200, columnMax.wkg1200, v1200)};">${formatNumber(v1200)}</div>
     `;
 
+    container.appendChild(summaryRow);
     container.appendChild(factorRow);
     container.appendChild(powerRow);
   });
 
-  // Toggle visibility based on power toggle state
+  // Show only the selected view.
+  getElements(".summary-mode").forEach((el) => {
+    el.style.display = view === "summary" ? "grid" : "none";
+  });
   getElements(".factors-mode").forEach((el) => {
-    el.style.display = showPower ? "none" : "grid";
+    el.style.display = view === "factors" ? "grid" : "none";
   });
   getElements(".power-mode").forEach((el) => {
-    el.style.display = showPower ? "grid" : "none";
+    el.style.display = view === "power" ? "grid" : "none";
   });
 }
 

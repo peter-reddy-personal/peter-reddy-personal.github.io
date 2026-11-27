@@ -17,6 +17,7 @@ import {
   initCollapsibles,
   populateOpponentDropdown,
   renderRiderTable,
+  toggleRiderSort,
   showLoadingMessage,
   renderAverages,
   renderBeeswarm,
@@ -190,22 +191,27 @@ function attachEventListeners() {
     setTeamSelection(team, !riders.every((rider) => rider.selected === true));
   });
 
-  // Power toggle (factor vs power view)
-  document.querySelectorAll(DOM_SELECTORS.powerToggle).forEach((toggle) => {
-    toggle.addEventListener("change", () => {
-      const checked = toggle.checked;
+  // Keep the home and away rider tables on the same view.
+  document.addEventListener("click", (event) => {
+    const option = event.target.closest(DOM_SELECTORS.riderViewOption);
+    if (!option) return;
 
-      // Sync all toggles
-      document.querySelectorAll(DOM_SELECTORS.powerToggle).forEach((t) => {
-        t.checked = checked;
-      });
-
-      // Re-render tables
-      renderRiderTable(appState.homeRiders, "home-table", "home");
-      renderRiderTable(appState.awayRiders, "away-table", "away");
-
-      appState.saveRiders();
+    document.querySelectorAll(DOM_SELECTORS.riderViewOption).forEach((button) => {
+      button.setAttribute("aria-pressed", String(button.dataset.view === option.dataset.view));
     });
+
+    renderRiderTable(appState.homeRiders, "home-table", "home");
+    renderRiderTable(appState.awayRiders, "away-table", "away");
+  });
+
+  document.addEventListener("click", (event) => {
+    const sortButton = event.target.closest(".rider-sort-button");
+    if (!sortButton) return;
+
+    const team = sortButton.dataset.team;
+    toggleRiderSort(team, sortButton.dataset.sortKey);
+    const riders = team === "home" ? appState.homeRiders : appState.awayRiders;
+    renderRiderTable(riders, `${team}-table`, team);
   });
 
   // Route collapse/expand

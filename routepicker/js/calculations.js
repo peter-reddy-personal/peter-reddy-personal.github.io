@@ -14,8 +14,8 @@ export function getRidersFromDOM() {
   const riders = [];
 
   rows.forEach((row) => {
-    // Only read FACTOR MODE rows (not power mode)
-    if (!row.classList.contains("power-mode")) {
+    // Factor rows contain the vELO inputs; summary and power rows duplicate each rider.
+    if (row.classList.contains("factors-mode")) {
       const parentId = row.parentElement.id;
       const team = parentId === "home-table" ? "home" : "away";
 

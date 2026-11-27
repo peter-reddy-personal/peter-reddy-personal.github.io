@@ -31,7 +31,7 @@ export const DOM_SELECTORS = {
   ladderToggle: "#ladder-toggle",
   randomnessSlider: "#randomness-slider",
   randomnessValue: "#randomness-value",
-  powerToggle: ".power-toggle",
+  riderViewOption: ".rider-view-option",
   
   // Buttons
   selectAllHomeBtn: "#select-all-home",

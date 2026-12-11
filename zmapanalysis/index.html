@@ -1,0 +1,318 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#101a22">
+    <title>Live zMAP / Power Curve</title>
+    <link rel="stylesheet" href="styles.css">
+    <script src="app.js?v=20261211k" defer></script>
+  </head>
+  <body>
+    <header class="topbar">
+      <a class="brand" href="#" aria-label="zMAP analysis home">
+        <span class="brand-mark">z</span>
+        <span>RIDER<span class="brand-light"> / POWER CURVE</span></span>
+      </a>
+      <span class="dataset-tag"><span class="status-dot"></span> CLUB LADDER · LIVE zMAP · 10 DEC 2026</span>
+    </header>
+
+    <main>
+      <nav class="section-tabs" aria-label="Analysis sections">
+        <button class="section-tab active" type="button" data-section="data" aria-controls="dataSection" aria-selected="true"><span>01</span> Data</button>
+        <button class="section-tab" type="button" data-section="model" aria-controls="modelSection" aria-selected="false"><span>02</span> Model</button>
+        <button class="section-tab" type="button" data-section="juggernauts" aria-controls="juggernautsSection" aria-selected="false"><span>03</span> Juggernauts analysis</button>
+      </nav>
+
+      <section class="app-section active" id="dataSection" aria-label="Data">
+        <div class="section-intro">
+          <div class="eyebrow">01 / DATA</div>
+          <div class="section-title-row">
+            <div>
+              <h1>What is the data<br><span>telling us?</span></h1>
+              <p>Club Ladder rider records provide live zMAP and selected power durations. These views describe the relationship in the dataset; they do not claim cause and effect.</p>
+            </div>
+            <a class="download-button" id="downloadDataJson" href="./zMAPs101226.json" download="zMAPs101226.json">Dpwnload all Ladder data</a>
+          </div>
+        </div>
+
+        <aside class="dataset-explainer" aria-label="Dataset scope and measurement method">
+          <p><strong>DATA SCOPE</strong> Only Club Ladder riders with usable ZwiftPower data. The dataset has <span id="datasetRiderCount">—</span> riders with live zMAP at least 1 W/kg and 5-minute power available.</p>
+          <p><strong>MEASUREMENT</strong> The analysis uses selected intervals (15, 30 sec; 1, 2, 10, 20, 30 min). It is not a continuous power curve and does not interpolate between intervals.</p>
+        </aside>
+
+        <section class="summary-grid" aria-label="Dataset summary">
+        <article class="summary-card primary-stat">
+          <div class="stat-label">5-MIN POWER ↔ LIVE zMAP</div>
+          <div class="stat-value" id="primaryCorrelation">—</div>
+          <div class="stat-note">Pearson correlation · w/kg at 300 sec</div>
+          <div class="stat-accent"></div>
+        </article>
+        <article class="summary-card">
+          <div class="stat-label">LINEAR VARIATION EXPLAINED</div>
+          <div class="stat-value" id="explainedValue">—</div>
+          <div class="stat-note">R² for a simple 5-min power fit</div>
+        </article>
+        <article class="summary-card">
+          <div class="stat-label">RIDERS IN ANALYSIS</div>
+          <div class="stat-value" id="riderCount">—</div>
+          <div class="stat-note" id="riderCountNote">Live zMAP below 1 W/kg or missing is excluded</div>
+        </article>
+        <article class="summary-card">
+          <div class="stat-label">TEAMS REPRESENTED</div>
+          <div class="stat-value" id="teamCount">—</div>
+          <div class="stat-note">All Club Ladder riders and teams · 10 Dec 2026 · zMAPs101226.json (zmapWkgLive)</div>
+        </article>
+      </section>
+
+      <section class="duration-summary" aria-label="Adjusted power associations by duration">
+        <article class="duration-card">
+          <span class="duration-label">SHORT · 15–30 SEC</span>
+          <strong id="shortAssociation">—</strong>
+          <span id="shortNote">Mean adjusted r across short durations</span>
+        </article>
+        <article class="duration-card">
+          <span class="duration-label">MIDDLE · 1–2 MIN</span>
+          <strong id="middleAssociation">—</strong>
+          <span id="middleNote">Mean adjusted r across middle durations</span>
+        </article>
+        <article class="duration-card">
+          <span class="duration-label">LONG · 10–30 MIN</span>
+          <strong id="longAssociation">—</strong>
+          <span id="longNote">Mean adjusted r across long durations</span>
+        </article>
+        <p class="duration-summary-note">Positive values mean riders with more power than expected for their 5-minute level tend to have higher-than-expected zMAP.</p>
+      </section>
+
+      <section class="analysis-grid">
+        <article class="panel primary-panel">
+          <div class="panel-heading">
+            <div>
+              <span class="eyebrow">01 / THE BASELINE</span>
+              <h2>Five-minute power sets the pace</h2>
+            </div>
+            <span class="unit-tag">W/KG · 300 SEC</span>
+          </div>
+          <p class="panel-copy">Each point is a rider. The line shows the linear trend; a tighter cluster means a stronger relationship.</p>
+          <div class="chart-wrap primary-chart-wrap">
+            <svg id="baselineChart" role="img" aria-label="Scatter plot of five-minute power against live zMAP"></svg>
+          </div>
+          <div class="chart-foot">
+            <span><i class="legend-dot"></i> Rider</span>
+            <span><i class="legend-line"></i> Linear trend</span>
+            <span class="chart-foot-note">Association, not proof of cause</span>
+          </div>
+        </article>
+
+        <article class="panel curve-panel">
+          <div class="panel-heading">
+            <div>
+              <span class="eyebrow">02 / POWER-CURVE SHAPE</span>
+              <h2>Short vs long power</h2>
+            </div>
+          </div>
+          <p class="panel-copy">Bars show partial correlation. The last column estimates the zMAP change for +1.00 W/kg at that duration, holding 5-minute power constant.</p>
+          <div class="curve-chart" id="curveChart" aria-label="Adjusted zMAP association across power durations"></div>
+          <div class="curve-legend">
+            <span><i class="legend-square positive"></i> More power ↔ higher-than-expected zMAP</span>
+            <span><i class="legend-square negative"></i> More power ↔ lower-than-expected zMAP</span>
+          </div>
+        </article>
+      </section>
+      </section>
+
+      <section class="app-section" id="modelSection" aria-label="Model">
+        <div class="section-intro compact">
+          <div class="eyebrow">02 / MODEL</div>
+          <h1>How do power durations<br><span>change zMAP?</span></h1>
+          <p>The model holds 5-minute power constant, then estimates how a +1.00 W/kg change at each duration relates to zMAP. Use these coefficients as a best guess, not a guaranteed training outcome.</p>
+        </div>
+
+        <article class="panel model-summary-panel">
+          <div class="panel-heading"><div><span class="eyebrow">EASY-READ MODEL SUMMARY</span><h2>A 1 W/kg increase at each duration is estimated to result in...</h2></div></div>
+          <p class="panel-copy">These are estimated zMAP changes, holding 5-minute power constant.</p>
+          <div class="model-impact-grid" id="modelImpactGrid"></div>
+        </article>
+
+        <section class="lookup-section">
+        <article class="panel table-panel">
+          <div class="panel-heading">
+            <div><span class="eyebrow">RIDER MODEL LOOKUP</span><h2>Estimate by rider</h2></div>
+          </div>
+          <label class="search-wrap"><span class="sr-only">Search riders</span><span class="search-icon" aria-hidden="true">⌕</span><input id="riderSearch" type="search" placeholder="Find a rider…" autocomplete="off"></label>
+          <div class="table-scroll">
+            <table><thead><tr><th>RIDER</th><th>5-MIN</th><th>OBS. LIVE zMAP</th><th>EST. zMAP</th><th>RESIDUAL</th></tr></thead><tbody id="riderRows"></tbody></table>
+          </div>
+          <p class="table-note" id="tableNote">Top 8 observed zMAP. Estimate uses 5-minute power and the selected duration.</p>
+        </article>
+        </section>
+
+        <section class="outlier-section">
+        <article class="panel outlier-panel">
+          <div class="panel-heading">
+            <div>
+              <span class="eyebrow">03 / FIVE-MINUTE-ONLY RESIDUALS</span>
+              <h2>What explains riders’ zMAP residuals?</h2>
+            </div>
+            <span class="unit-tag">zMAP − EXPECTED zMAP</span>
+          </div>
+          <p class="panel-copy">Expected zMAP comes from a linear fit using only 5-minute power. A positive residual means actual zMAP is higher than the 5-minute power predicts; a negative residual means it is lower.</p>
+          <div class="outlier-insight" id="outlierInsight" aria-live="polite">Calculating rider residuals…</div>
+          <div class="residual-explainer-grid">
+            <article class="residual-explainer positive">
+              <span>HIGH POSITIVE RESIDUALS</span>
+              <h3>Usually outperform their 5-minute power in both context and duration</h3>
+              <p>These riders often have stronger than expected power beyond 5 minutes. They can also reach 5-minute power at a higher weight, then drop weight after setting that record, so their current zMAP is higher relative to their 5-minute baseline.</p>
+            </article>
+            <article class="residual-explainer negative">
+              <span>HIGH NEGATIVE RESIDUALS</span>
+              <h3>Usually have unusually strong short-duration power</h3>
+              <p>These riders commonly have strong power below 5 minutes relative to their 5-minute result. That short-duration strength does not carry through to zMAP as strongly as their 5-minute baseline would suggest.</p>
+            </article>
+          </div>
+          <div class="outlier-layout">
+            <div class="outlier-profile">
+              <h3>Power-curve shape relative to 5-minute power</h3>
+              <p>Median standardized power residual for the highest and lowest zMAP-residual groups. Zero means the duration is as expected for that rider’s 5-minute power.</p>
+              <div class="chart-wrap outlier-chart-wrap">
+                <svg id="outlierCurveChart" role="img" aria-label="Comparison of power-curve residuals for riders with highest and lowest zMAP residuals"></svg>
+              </div>
+              <div class="outlier-legend">
+                <span><i class="legend-square positive"></i> Highest zMAP residuals</span>
+                <span><i class="legend-square negative"></i> Lowest zMAP residuals</span>
+                <span><i class="legend-square neutral"></i> Other riders</span>
+              </div>
+              <p class="quality-note" id="residualQualityNote" hidden></p>
+            </div>
+            <div class="outlier-lists">
+              <article class="outlier-list high-list">
+                <div class="outlier-list-heading">
+                  <h3>Furthest above expected</h3>
+                  <span id="highGroupCount">Top 5</span>
+                </div>
+                <div class="table-scroll">
+                  <table>
+                    <thead><tr><th>RIDER</th><th>5-MIN</th><th>EXPECTED</th><th>ACTUAL</th><th>RESIDUAL</th></tr></thead>
+                    <tbody id="highResidualRows"></tbody>
+                  </table>
+                </div>
+              </article>
+              <article class="outlier-list low-list">
+                <div class="outlier-list-heading">
+                  <h3>Furthest below expected</h3>
+                  <span id="lowGroupCount">Bottom 5</span>
+                </div>
+                <div class="table-scroll">
+                  <table>
+                    <thead><tr><th>RIDER</th><th>5-MIN</th><th>EXPECTED</th><th>ACTUAL</th><th>RESIDUAL</th></tr></thead>
+                    <tbody id="lowResidualRows"></tbody>
+                  </table>
+                </div>
+              </article>
+            </div>
+          </div>
+        </article>
+      </section>
+      </section>
+
+      <section class="app-section" id="juggernautsSection" aria-label="Juggernauts analysis">
+        <div class="section-intro compact">
+          <div class="eyebrow">03 / JUGGERNAUTS ANALYSIS</div>
+          <div class="section-title-row">
+            <div>
+              <h1>How does the selected team<br><span>compare?</span></h1>
+              <p>Compare continuous power curves for the Juggernauts team with actual and model-estimated zMAP, then test the likely effect of changing a recorded power interval.</p>
+            </div>
+            <a class="download-button" id="downloadJuggernautsJson" href="./juggs_team_data_fixed.json" download="juggs_team_data_fixed.json">Download all Juggernauts data</a>
+          </div>
+        </div>
+
+        <article class="juggernauts-team-card">
+          <div><span>TEAM</span><strong>Juggernauts / JUGGS</strong></div>
+          <div><span>RIDERS</span><strong id="juggsRiderCount">—</strong></div>
+          <div><span>DATA SOURCE</span><strong>Continuous 90-day curves</strong></div>
+        </article>
+
+        <section class="rider-curve-section">
+        <article class="panel rider-curve-panel">
+          <div class="panel-heading">
+            <div>
+              <span class="eyebrow">05 / CONTINUOUS RIDER POWER CURVE</span>
+              <h2>Explore one rider’s power curve</h2>
+            </div>
+            <span class="unit-tag">W/KG · BEST POWER</span>
+          </div>
+          <p class="panel-copy">This view uses continuous-interval data for the Juggernauts team rather than the fixed intervals used in the analysis above.</p>
+          <div class="rider-curve-controls">
+            <label class="rider-select-wrap" for="juggsRiderSelect">
+              <span>RIDER</span>
+              <select id="juggsRiderSelect"><option value="">Loading riders…</option></select>
+            </label>
+          </div>
+          <article class="upgrade-status-card" id="upgradeStatusCard" aria-live="polite">
+            <div>
+              <span class="eyebrow">CAT A STATUS</span>
+              <strong id="upgradeStatusTitle">Calculating rider status…</strong>
+            </div>
+            <p id="upgradeStatusDetail">Cat A targets: zMAP 5.10 W/kg and zFTP 4.20 W/kg.</p>
+          </article>
+          <div class="rider-curve-layout">
+            <div class="chart-wrap rider-curve-chart-wrap">
+              <svg id="riderPowerCurveChart" role="img" aria-label="Selected rider continuous power curve with zMAP and zFTP"></svg>
+            </div>
+            <aside class="rider-curve-summary" aria-live="polite">
+              <div class="rider-curve-stat estimated-stat">
+                <span>ESTIMATED zMAP</span>
+                <strong id="selectedRiderEstimatedZmap">—</strong>
+                <small id="selectedRiderModel">Model estimate</small>
+              </div>
+              <div class="rider-curve-stat">
+                <span>ACTUAL zMAP</span>
+                <strong id="selectedRiderZmap">—</strong>
+                <small id="selectedRiderZmapDuration">Threshold position</small>
+              </div>
+              <div class="rider-curve-stat">
+                <span>zFTP</span>
+                <strong id="selectedRiderZftp">—</strong>
+                <small id="selectedRiderZftpDuration">Threshold position</small>
+              </div>
+              <p id="selectedRiderSource">Select a rider to compare thresholds with the power curve.</p>
+            </aside>
+          </div>
+          <div class="target-zmap-panel">
+            <div class="target-zmap-heading">
+              <div>
+                <span class="eyebrow">POWER REQUIRED FOR B-RIDER CUTOFF</span>
+                <h3>Change needed to reach 5.10 W/kg zMAP</h3>
+              </div>
+              <div class="target-zmap-status">
+                <span>Current actual zMAP</span>
+                <strong id="targetZmapCurrent">—</strong>
+              </div>
+            </div>
+            <p class="target-zmap-copy">Each row holds the rider’s other modelled power intervals constant and estimates the power change alone needed to move actual zMAP to 5.10 W/kg. Highlighted target powers are achievable under the rider’s recorded power-curve shape. “Not feasible” means the target is below 0 W/kg, exceeds power achieved at a shorter interval, exceeds the rider’s 5-minute power for 10–30 minute intervals, or falls below power already achieved at a higher interval.</p>
+            <div class="target-zmap-table table-scroll">
+              <table>
+                <thead><tr><th>INTERVAL</th><th>CURRENT POWER</th><th>EST. CHANGE</th><th>POWER AT TARGET</th></tr></thead>
+                <tbody id="targetZmapRows"></tbody>
+              </table>
+            </div>
+          </div>
+          <div class="rider-curve-legend">
+            <span><i class="legend-line rider-zmap-line"></i> zMAP</span>
+            <span><i class="legend-line rider-zftp-line"></i> zFTP</span>
+            <span><i class="legend-dot"></i> Recorded power</span>
+          </div>
+        </article>
+      </section>
+      </section>
+
+      <footer class="method-note">
+        <div class="method-icon">i</div>
+        <p><strong>How to read this:</strong> The model is based on selected power intervals for all Club Ladder riders, using population averages of static rider records rather than tracking what happens when an individual rider changes their power intervals. It describes the average relationship between interval power and zMAP across riders. For example, the calculation can identify why a rider might retain less or lose less zMAP after achieving a high 5-minute power: strong power beyond 5 minutes may help explain residual zMAP above or below the 5-minute baseline. These are associations, not proof that changing one interval causes a particular zMAP change.</p>
+        <span class="source-note">SOURCE · zMAPs101226.json · zmapWkgLive</span>
+      </footer>
+    </main>
+    <div class="tooltip" id="chartTooltip" role="status"></div>
+  </body>
+</html>
